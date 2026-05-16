@@ -2,6 +2,7 @@
 #include <thread>
 #include <chrono>
 #include "CANFrame.hpp"
+#include "CanDecoder.hpp"
 #include "ThreadSafeQueue.hpp"
 
 ThreadSafeQueue<CANFrame> queue;
@@ -12,33 +13,97 @@ void producer(std::stop_token st)
 
     while (!st.stop_requested())
     {
-        CANFrame frame;
-        frame.id = 0x100 + (counter % 5);
-        frame.dlc = 2;
-        frame.data[0] = counter;
-        frame.data[1] = counter + 1;
-        frame.timestamp = counter;
+        // -------- Speed Frame --------
+        {
+            CANFrame frame;
 
-        queue.push(frame);
+            int speed = 60 + (counter % 40); // 60–99 km/h
 
-        std::cout << "Produced: " << frame.id << "\n";
+            frame.id = 0x100;
+            frame.dlc = 2;
+
+            frame.data[0] = speed & 0xFF;
+            frame.data[1] = (speed >> 8) & 0xFF;
+
+            frame.timestamp = counter;
+
+            queue.push(frame);
+
+            std::cout
+                << "Produced Speed: "
+                << speed
+                << " km/h\n";
+        }
+
+        // -------- RPM Frame --------
+        {
+            CANFrame frame;
+
+            int rpm = 1000 + ((counter * 100) % 3000);
+
+            frame.id = 0x200;
+            frame.dlc = 2;
+
+            frame.data[0] = rpm & 0xFF;
+            frame.data[1] = (rpm >> 8) & 0xFF;
+
+            frame.timestamp = counter;
+
+            queue.push(frame);
+
+            std::cout
+                << "Produced RPM: "
+                << rpm
+                << '\n';
+        }
+
+        // -------- Temperature Frame --------
+        {
+            CANFrame frame;
+
+            int temp = 80 + (counter % 15);
+
+            frame.id = 0x300;
+            frame.dlc = 1;
+
+            frame.data[0] = temp;
+
+            frame.timestamp = counter;
+
+            queue.push(frame);
+
+            std::cout
+                << "Produced Temp: "
+                << temp
+                << " C\n";
+        }
 
         ++counter;
 
-        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        std::this_thread::sleep_for(
+            std::chrono::milliseconds(500));
     }
 }
-
-void consumer(std::stop_token st)
+void consumer()
 {
-    while (!st.stop_requested())
+    CanDecoder decoder;
+
+    while (true)
     {
         auto frame = queue.wait_and_pop();
 
         if (!frame.has_value())
             break;
 
-        std::cout << "Consumed: " << frame->id << "\n";
+        decoder.decode(*frame);
+
+        auto t = decoder.getTelemetry();
+
+        std::cout
+            << "Speed: " << t.speed
+            << " RPM: " << t.rpm
+            << " Temp: " << t.temperature
+            << "\n";
     }
 }
 
